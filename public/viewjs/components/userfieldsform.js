@@ -31,6 +31,30 @@ Grocy.Components.UserfieldsForm.Save = function(success, error)
 		var fieldName = input.attr("data-userfield-name");
 		var fieldValue = input.val();
 
+		if (input.data("iso-format") === "YYYY-MM-DD")
+		{
+			var isoValue = input.data("iso-value");
+			if (isoValue === undefined || isoValue === null)
+			{
+				var dateInputFormat = (Grocy.UserSettings && Grocy.UserSettings.date_input_format) ? Grocy.UserSettings.date_input_format : "YYYY-MM-DD";
+				var displayFormat = input.data("format");
+
+				if (Grocy.Components && Grocy.Components.DateTimePicker2 && Grocy.Components.DateTimePicker2.TryParseDateOnlyInputToIso)
+				{
+					isoValue = Grocy.Components.DateTimePicker2.TryParseDateOnlyInputToIso(fieldValue, displayFormat, dateInputFormat);
+				}
+				else if (Grocy.Components && Grocy.Components.DateTimePicker && Grocy.Components.DateTimePicker.TryParseDateOnlyInputToIso)
+				{
+					isoValue = Grocy.Components.DateTimePicker.TryParseDateOnlyInputToIso(fieldValue, displayFormat, dateInputFormat);
+				}
+			}
+
+			if (isoValue !== null && isoValue !== undefined)
+			{
+				fieldValue = isoValue;
+			}
+		}
+
 		if (input.attr("type") == "checkbox")
 		{
 			jsonData[fieldName] = "0";

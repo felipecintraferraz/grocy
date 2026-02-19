@@ -5,9 +5,185 @@ Grocy.Components.DateTimePicker.GetInputElement = function()
 	return $('.datetimepicker').find('input').not(".form-check-input");
 }
 
+Grocy.Components.DateTimePicker.GetDateInputFormat = function()
+{
+	if (Grocy.UserSettings && Grocy.UserSettings.date_input_format)
+	{
+		return Grocy.UserSettings.date_input_format;
+	}
+
+	return "YYYY-MM-DD";
+}
+
+Grocy.Components.DateTimePicker.GetDateDisplayFormat = function()
+{
+	var inputFormat = Grocy.Components.DateTimePicker.GetDateInputFormat();
+
+	if (Grocy.UserSettings && BoolVal(Grocy.UserSettings.date_display_use_input_format))
+	{
+		return inputFormat;
+	}
+
+	if (Grocy.UserSettings && Grocy.UserSettings.date_display_format)
+	{
+		return Grocy.UserSettings.date_display_format;
+	}
+
+	return inputFormat;
+}
+
+Grocy.Components.DateTimePicker.IsDateOnlyInputElement = function(inputElement)
+{
+	return inputElement.data("is-date-only") === true;
+}
+
+Grocy.Components.DateTimePicker.TryParseDateOnlyInputToIso = function(value, displayFormat, inputFormat)
+{
+	var raw = value.trim();
+	if (raw.length === 0)
+	{
+		return "";
+	}
+
+	if (raw === "x" || raw === "X")
+	{
+		return "2999-12-31";
+	}
+
+	if (raw.startsWith("+") || raw.startsWith("-"))
+	{
+		var lastCharacter = raw.slice(-1).toLowerCase();
+		if (lastCharacter === "d" || lastCharacter === "m" || lastCharacter === "y")
+		{
+			var n = Number.parseInt(raw.substring(1, raw.length - 1));
+			if (raw.startsWith("-"))
+			{
+				n = n * -1;
+			}
+
+			if (lastCharacter === "d")
+			{
+				return moment().add(n, "days").format("YYYY-MM-DD");
+			}
+			else if (lastCharacter === "m")
+			{
+				return moment().add(n, "months").format("YYYY-MM-DD");
+			}
+			else if (lastCharacter === "y")
+			{
+				return moment().add(n, "years").format("YYYY-MM-DD");
+			}
+		}
+	}
+
+	if (raw.length === 4 && $.isNumeric(raw))
+	{
+		var firstNumber = Number.parseInt(raw.substring(0, 2));
+		var secondNumber = Number.parseInt(raw.substring(2, 4));
+
+		var currentYear = (new Date()).getFullYear();
+
+		var date = null;
+		if (inputFormat && inputFormat.startsWith("DD"))
+		{
+			if (firstNumber >= 1 && firstNumber <= 31 && secondNumber >= 1 && secondNumber <= 12)
+			{
+				date = moment(currentYear.toString() + "-" + raw.substring(2, 4) + "-" + raw.substring(0, 2), "YYYY-MM-DD", true);
+			}
+		}
+		else
+		{
+			if (firstNumber >= 1 && firstNumber <= 12 && secondNumber >= 1 && secondNumber <= 31)
+			{
+				date = moment(currentYear.toString() + raw, "YYYYMMDD", true);
+			}
+		}
+
+		if (date && date.isValid())
+		{
+			if (date.isBefore(moment(), "day"))
+			{
+				date.add(1, "year");
+			}
+			return date.format("YYYY-MM-DD");
+		}
+	}
+
+	if (raw.length === 8 && $.isNumeric(raw))
+	{
+		if (inputFormat && inputFormat.replace(/\//g, "") === "DDMMYYYY")
+		{
+			var dd = raw.substring(0, 2);
+			var mm = raw.substring(2, 4);
+			var yyyy = raw.substring(4, 8);
+			var parsed = moment(yyyy + "-" + mm + "-" + dd, "YYYY-MM-DD", true);
+			if (parsed.isValid())
+			{
+				return parsed.format("YYYY-MM-DD");
+			}
+		}
+
+		var legacy = moment(raw, "YYYYMMDD", true);
+		if (legacy.isValid())
+		{
+			return legacy.format("YYYY-MM-DD");
+		}
+	}
+
+	if (raw.length === 7 && $.isNumeric(raw.substring(0, 6)) && (raw.substring(6, 7).toLowerCase() === "e" || raw.substring(6, 7) === "+"))
+	{
+		var endOfMonth = moment(raw.substring(0, 4) + "-" + raw.substring(4, 6) + "-01", "YYYY-MM-DD", true).endOf("month");
+		if (endOfMonth.isValid())
+		{
+			return endOfMonth.format("YYYY-MM-DD");
+		}
+	}
+
+	var formats = [];
+	if (displayFormat)
+	{
+		formats.push(displayFormat);
+	}
+	if (inputFormat && inputFormat !== displayFormat)
+	{
+		formats.push(inputFormat);
+	}
+	formats.push("YYYY-MM-DD");
+
+	for (var i = 0; i < formats.length; i++)
+	{
+		var fmt = formats[i];
+		var parsed = moment(raw, fmt, true);
+		if (parsed.isValid())
+		{
+			return parsed.format("YYYY-MM-DD");
+		}
+	}
+
+	return null;
+}
+
 Grocy.Components.DateTimePicker.GetValue = function()
 {
-	return Grocy.Components.DateTimePicker.GetInputElement().val();
+	var inputElement = Grocy.Components.DateTimePicker.GetInputElement();
+
+	if (Grocy.Components.DateTimePicker.IsDateOnlyInputElement(inputElement))
+	{
+		var isoValue = inputElement.data("iso-value");
+		if (isoValue !== undefined && isoValue !== null && isoValue.toString().length > 0)
+		{
+			return isoValue.toString();
+		}
+
+		var parsedIso = Grocy.Components.DateTimePicker.TryParseDateOnlyInputToIso(inputElement.val(), inputElement.data("format"), Grocy.Components.DateTimePicker.GetDateInputFormat());
+		if (parsedIso !== null)
+		{
+			inputElement.data("iso-value", parsedIso);
+			return parsedIso;
+		}
+	}
+
+	return inputElement.val();
 }
 
 Grocy.Components.DateTimePicker.SetValue = function(value, inputElement = Grocy.Components.DateTimePicker.GetInputElement())
@@ -44,7 +220,22 @@ Grocy.Components.DateTimePicker.Clear = function()
 Grocy.Components.DateTimePicker.ChangeFormat = function(format)
 {
 	$(".datetimepicker").datetimepicker("destroy");
-	Grocy.Components.DateTimePicker.GetInputElement().data("format", format);
+	var inputElement = Grocy.Components.DateTimePicker.GetInputElement();
+	inputElement.data("format", format);
+
+	if (format === "YYYY-MM-DD")
+	{
+		inputElement.data("is-date-only", true);
+		inputElement.data("iso-format", "YYYY-MM-DD");
+		inputElement.data("format", Grocy.Components.DateTimePicker.GetDateDisplayFormat());
+	}
+	else
+	{
+		inputElement.data("is-date-only", false);
+		inputElement.removeData("iso-format");
+		inputElement.removeData("iso-value");
+	}
+
 	Grocy.Components.DateTimePicker.Init();
 
 	if (format == "YYYY-MM-DD")
@@ -57,22 +248,6 @@ Grocy.Components.DateTimePicker.ChangeFormat = function(format)
 	}
 }
 
-var startDate = null;
-if (Grocy.Components.DateTimePicker.GetInputElement().data('init-with-now') === true)
-{
-	startDate = moment().format(Grocy.Components.DateTimePicker.GetInputElement().data('format'));
-}
-if (Grocy.Components.DateTimePicker.GetInputElement().data('init-value').length > 0)
-{
-	startDate = moment(Grocy.Components.DateTimePicker.GetInputElement().data('init-value')).format(Grocy.Components.DateTimePicker.GetInputElement().data('format'));
-}
-
-var limitDate = moment('2999-12-31 23:59:59');
-if (Grocy.Components.DateTimePicker.GetInputElement().data('limit-end-to-now') === true)
-{
-	limitDate = moment();
-}
-
 Grocy.Components.DateTimePicker.Init = function(reInit = false)
 {
 	if (reInit)
@@ -82,11 +257,42 @@ Grocy.Components.DateTimePicker.Init = function(reInit = false)
 
 	$(".datetimepicker").each(function()
 	{
+		var inputElement = $(this).find("input");
+		var declaredFormat = inputElement.data("format");
+
+		if (declaredFormat === "YYYY-MM-DD" || inputElement.data("iso-format") === "YYYY-MM-DD")
+		{
+			inputElement.data("is-date-only", true);
+			inputElement.data("iso-format", "YYYY-MM-DD");
+			inputElement.data("format", Grocy.Components.DateTimePicker.GetDateDisplayFormat());
+		}
+		else
+		{
+			inputElement.data("is-date-only", false);
+		}
+
+		var format = inputElement.data("format");
+		var startDate = null;
+		if (inputElement.data("init-with-now") === true)
+		{
+			startDate = moment().format(format);
+		}
+		if (inputElement.data("init-value") && inputElement.data("init-value").length > 0)
+		{
+			startDate = moment(inputElement.data("init-value")).format(format);
+		}
+
+		var limitDate = moment("2999-12-31 23:59:59");
+		if (inputElement.data("limit-end-to-now") === true)
+		{
+			limitDate = moment();
+		}
+
 		$(this).datetimepicker(
 			{
-				format: $(this).find("input").data('format'),
+				format: format,
 				buttons: {
-					showToday: Grocy.Components.DateTimePicker.GetInputElement().data('limit-end-to-now') !== true,
+					showToday: inputElement.data("limit-end-to-now") !== true,
 					showClose: true
 				},
 				calendarWeeks: Grocy.CalendarShowWeekNumbers,
@@ -134,6 +340,8 @@ Grocy.Components.DateTimePicker.GetInputElement().on('keyup', function(e)
 	var value = inputElement.val();
 	var format = inputElement.data('format');
 	var nextInputElement = $(inputElement.data('next-input-selector'));
+	var isDateOnly = Grocy.Components.DateTimePicker.IsDateOnlyInputElement(inputElement);
+	var dateInputFormat = Grocy.Components.DateTimePicker.GetDateInputFormat();
 
 	if (!nextInputElement.is("input"))
 	{
@@ -180,7 +388,7 @@ Grocy.Components.DateTimePicker.GetInputElement().on('keyup', function(e)
 			}
 		}
 	}
-	else if (value.length === 4 && $.isNumeric(value) && Number.parseInt(value.substring(0, 2)) >= 1 && Number.parseInt(value.substring(0, 2)) <= 12) // Shorthand for MMDD
+	else if (value.length === 4 && $.isNumeric(value) && (!isDateOnly || !dateInputFormat.startsWith("DD")) && Number.parseInt(value.substring(0, 2)) >= 1 && Number.parseInt(value.substring(0, 2)) <= 12) // Shorthand for MMDD
 	{
 		var date = moment((new Date()).getFullYear().toString() + value);
 		if (date.isBefore(moment()))
@@ -190,7 +398,7 @@ Grocy.Components.DateTimePicker.GetInputElement().on('keyup', function(e)
 		Grocy.Components.DateTimePicker.SetValue(date.format(format), inputElement);
 		nextInputElement.focus();
 	}
-	else if (value.length === 8 && $.isNumeric(value)) // Shorthand for YYYYMMDD
+	else if (value.length === 8 && $.isNumeric(value) && (!isDateOnly || dateInputFormat.replace(/\//g, "") !== "DDMMYYYY")) // Shorthand for YYYYMMDD
 	{
 		Grocy.Components.DateTimePicker.SetValue(value.replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3'), inputElement);
 		nextInputElement.focus();
@@ -251,13 +459,30 @@ Grocy.Components.DateTimePicker.GetInputElement().on('keyup', function(e)
 		}
 	}
 
+	if (isDateOnly)
+	{
+		var isoValue = Grocy.Components.DateTimePicker.TryParseDateOnlyInputToIso(inputElement.val(), format, dateInputFormat);
+		if (isoValue === null)
+		{
+			inputElement.data("iso-value", null);
+		}
+		else
+		{
+			inputElement.data("iso-value", isoValue);
+			if (isoValue.length > 0)
+			{
+				inputElement.val(moment(isoValue, "YYYY-MM-DD", true).format(format));
+			}
+		}
+	}
+
 	$('#datetimepicker-timeago').attr("datetime", Grocy.Components.DateTimePicker.GetValue());
 	RefreshContextualTimeago(".datetimepicker-wrapper");
 
 	//Custom validation
 	value = Grocy.Components.DateTimePicker.GetValue();
-	dateObj = moment(value, format, true);
-	var element = Grocy.Components.DateTimePicker.GetInputElement()[0];
+	dateObj = moment(value, isDateOnly ? "YYYY-MM-DD" : format, true);
+	var element = inputElement[0];
 	if (!dateObj.isValid())
 	{
 		if ($(element).hasAttr("required"))
